@@ -1,7 +1,7 @@
 // Sky Courier: Ring Run — boot, the one loop, and the screen state machine.
 // Input is read every frame, the flight model advances in fixed 1/60 s
 // steps, and the renderer paints the valley and the panel. Screens: title
-// (contracts), play, paused, over. ?shot=ring|landing|cargo|title|cockpit
+// (contracts), play, paused, over. ?shot=ring|landing|cargo|title|settle|cockpit
 // stages a screenshot scene instead of running the loop.
 
 import { BEST_KEY, MISSIONS, STEP } from './config.js';

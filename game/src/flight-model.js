@@ -195,7 +195,11 @@ export function stepPlane(plane, controls, dt, env) {
     const heightAboveGround = plane.alt - env.groundAlt;
     const groundEffect = heightAboveGround < 11 && plane.vspeed < 0 ? clamp(1 - heightAboveGround / 11, 0, 1) * 0.35 : 0;
     const liftFactor = stalledNow ? 0.25 : clamp(plane.speed / PLANE.stallSpeed, 0.35, 1);
-    plane.vspeed = plane.speed * Math.sin(plane.pitch) * liftFactor - (stalledNow ? 6.5 : 0);
+    // A wing below flying speed cannot hold the plane up: sink grows as
+    // lift fades, so a dead engine becomes a glide the pilot must manage
+    // (nose down to buy speed back), never a hover.
+    const liftSink = (1 - liftFactor) * 9;
+    plane.vspeed = plane.speed * Math.sin(plane.pitch) * liftFactor - liftSink - (stalledNow ? 6.5 : 0);
     if (plane.vspeed < 0) plane.vspeed *= 1 - groundEffect;
     plane.alt += plane.vspeed * dt;
   } else {

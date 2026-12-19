@@ -22,7 +22,7 @@ export const PLANE = {
   maxSpeed: 96,
   fuelCapacity: 100,
   fuelBurnIdle: 0.16, // units/s at closed throttle
-  fuelBurnFull: 1.05, // extra units/s at full throttle
+  fuelBurnFull: 0.78, // extra units/s at full throttle — one tank flies the whole ring course with a reserve to spare, if the pilot is not wasteful
   gearHeight: 1.6, // metres from ground contact to the reference point
 };
 

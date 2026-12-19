@@ -32,6 +32,8 @@ export function createMission(kind) {
     done: false,
     won: false,
     score: 0,
+    breakdown: [],
+    grade: '',
     message: '',
     rings: kind === MISSION_RING ? buildRingCourse() : [],
     nextRing: 0,
@@ -81,7 +83,32 @@ export function releaseCrate(mission, plane) {
   return true;
 }
 
-function stepCrate(mission, dt) {
+/**
+ * Settle a finished contract: the base lines the flying earned, plus the
+ * decisions around it — fuel kept in reserve pays, airframe damage costs.
+ * The settlement screen shows every line, so a score is never a mystery.
+ */
+function finalizeScore(mission, plane, baseLines) {
+  const lines = [...baseLines];
+  let total = lines.reduce((sum, line) => sum + line.points, 0);
+  if (mission.won) {
+    const fuelBonus = Math.min(200, Math.round(plane.fuel) * 2);
+    if (fuelBonus > 0) {
+      lines.push({ label: `Fuel to spare (${Math.round(plane.fuel)} left)`, points: fuelBonus });
+      total += fuelBonus;
+    }
+  }
+  const damageCost = Math.round(plane.damage) * 3;
+  if (damageCost > 0) {
+    lines.push({ label: `Airframe damage ${Math.round(plane.damage)}%`, points: -damageCost });
+    total -= damageCost;
+  }
+  mission.score = Math.max(0, total);
+  mission.breakdown = lines;
+  mission.grade = !mission.won ? '—' : mission.score >= 1400 ? 'S' : mission.score >= 1100 ? 'A' : mission.score >= 800 ? 'B' : 'C';
+}
+
+function stepCrate(mission, plane, dt) {
   const crate = mission.crate;
   if (crate.state !== 'falling') return 0;
   if (!stepCratePhysics(crate, dt, groundHeightAt)) return 0;
@@ -90,7 +117,10 @@ function stepCrate(mission, dt) {
   const inside = crate.distance <= CARGO_TARGET.radius;
   mission.won = inside;
   mission.done = true;
-  mission.score = inside ? Math.round(1000 - (crate.distance / CARGO_TARGET.radius) * 550) : Math.round(clamp(300 - crate.distance, 0, 300));
+  const accuracy = inside ? Math.round(1000 - (crate.distance / CARGO_TARGET.radius) * 550) : Math.round(clamp(300 - crate.distance, 0, 300));
+  finalizeScore(mission, plane, [
+    { label: inside ? `Drop accuracy (${Math.round(crate.distance)} m from the mark)` : `Near miss (${Math.round(crate.distance)} m out)`, points: accuracy },
+  ]);
   mission.message = inside ? 'Crate on the mark!' : `Crate down ${Math.round(crate.distance)} m out`;
   return MEVENT_CRATE_DOWN | (inside ? MEVENT_WON : MEVENT_LOST);
 }
@@ -116,6 +146,7 @@ export function updateMission(mission, plane, dt, flightEvents, dropPressed) {
     mission.done = true;
     mission.won = false;
     mission.message = 'The courier is down.';
+    finalizeScore(mission, plane, [{ label: 'Contract lost with the aircraft', points: mission.score }]);
     return MEVENT_LOST;
   }
 
@@ -132,7 +163,11 @@ export function updateMission(mission, plane, dt, flightEvents, dropPressed) {
         if (mission.nextRing >= mission.rings.length) {
           mission.done = true;
           mission.won = true;
-          mission.score += Math.max(0, 600 - Math.round(mission.time) * 4);
+          const timeBonus = Math.max(0, 600 - Math.round(mission.time) * 4);
+          finalizeScore(mission, plane, [
+            { label: `Rings threaded ${mission.nextRing}/${mission.rings.length} × 120`, points: mission.nextRing * 120 },
+            { label: `Course time ${formatTime(mission.time)}`, points: timeBonus },
+          ]);
           mission.message = 'All rings threaded!';
           events |= MEVENT_WON;
         }
@@ -144,15 +179,17 @@ export function updateMission(mission, plane, dt, flightEvents, dropPressed) {
     if (!mission.done && !plane.airborne && plane.speed < 2 && mission.time > 4) {
       mission.done = true;
       mission.won = false;
+      finalizeScore(mission, plane, [{ label: `Rings threaded ${mission.nextRing}/${mission.rings.length} × 120`, points: mission.nextRing * 120 }]);
       mission.message = 'Down short of the course.';
       events |= MEVENT_LOST;
     }
   } else if (mission.kind === MISSION_CARGO) {
     if (dropPressed && releaseCrate(mission, plane)) events |= MEVENT_CRATE_AWAY;
-    events |= stepCrate(mission, dt);
+    events |= stepCrate(mission, plane, dt);
     if (!mission.done && plane.fuel <= 0 && !plane.airborne && plane.speed < 2) {
       mission.done = true;
       mission.won = false;
+      finalizeScore(mission, plane, [{ label: 'Crate never delivered', points: 0 }]);
       mission.message = 'Out of fuel, crate still aboard.';
       events |= MEVENT_LOST;
     }
@@ -167,7 +204,10 @@ export function updateMission(mission, plane, dt, flightEvents, dropPressed) {
       const onStrip = plane.lastTouchdown.onRunway;
       mission.done = true;
       mission.won = onStrip && plane.lastTouchdown.verdict !== 'crash';
-      mission.score = mission.won ? plane.lastTouchdown.score : Math.round(plane.lastTouchdown.score * 0.3);
+      const touchdownPoints = mission.won ? plane.lastTouchdown.score : Math.round(plane.lastTouchdown.score * 0.3);
+      finalizeScore(mission, plane, [
+        { label: `Touchdown: ${plane.lastTouchdown.verdict} (sink ${Math.abs(plane.lastTouchdown.vspeed).toFixed(1)} m/s, ${Math.round(Math.abs(plane.lastTouchdown.centreOffset))} m off centre)`, points: touchdownPoints },
+      ]);
       mission.message = mission.won ? `Touchdown: ${plane.lastTouchdown.verdict}` : 'That was not the runway.';
       events |= mission.won ? MEVENT_WON : MEVENT_LOST;
     }

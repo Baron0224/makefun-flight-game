@@ -6,8 +6,8 @@
 
 import { STEP } from './config.js';
 import { placeAirborne, predictDrop, stepPlane } from './flight-model.js';
-import { MISSION_CARGO, MISSION_LANDING, MISSION_RING, createMission, objectivePoint, releaseCrate, updateMission } from './missions.js';
-import { SCREEN_PLAY, SCREEN_TITLE } from './hud.js';
+import { MISSION_CARGO, MISSION_LANDING, MISSION_RING, createMission, objectivePoint, releaseCrate, ringPlaneSide, updateMission } from './missions.js';
+import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './hud.js';
 import { VIEW_CHASE, VIEW_COCKPIT, cameraFor, project } from './render.js';
 import { groundEnvAt, groundHeightAt } from './world.js';
 
@@ -82,27 +82,85 @@ export function stageShot(name, plane, mission) {
   if (name === 'cargo') {
     const m = createMission(MISSION_CARGO);
     Object.assign(mission, m);
-    placeAirborne(plane, { x: 1500, y: 700, alt: 102, heading: 0, speed: 44, throttle: 0.5 });
-    // Run in low, release when the predicted marker sits on the zone (the
-    // same judgement the HUD asks of a player), freeze the crate under its
-    // chute with the lit target rings ahead.
+    placeAirborne(plane, { x: 1500, y: 1200, alt: 96, heading: 0, speed: 72, throttle: 0.85 });
+    // Run in low and fast — the crate carries far, so the release point
+    // sits well short of the zone — release when the predicted marker
+    // sits on the zone (the same judgement the HUD asks of a player),
+    // then dive after it and keep the best-framed moment: crate falling
+    // in view, its dotted arc running down to the lit target rings, the
+    // whole drop readable in one frame.
     let droppedAt = -1;
+    let best = null;
+    let bestScore = Infinity;
     for (let i = 0; i < 60 * 55; i += 1) {
-      // After release the pilot noses down toward the zone, which keeps the
-      // falling crate and the lit target rings in the chase camera's view.
-      const controls = autopilotControls(plane, { x: 1500, y: 2800, alt: droppedAt >= 0 ? 24 : 98 }, 44);
+      const controls = droppedAt >= 0
+        ? { pitchIn: -0.85, rollIn: clamp((1500 - plane.x) * 0.004, -0.4, 0.4), throttleDelta: -0.5 }
+        : autopilotControls(plane, { x: 1522, y: 2800, alt: 94 }, 72);
       const events = stepPlane(plane, controls, STEP, groundEnvAt(plane.x, plane.y));
       updateMission(mission, plane, STEP, events, false);
       if (droppedAt < 0) {
         const marker = predictDrop(plane, groundHeightAt);
-        if (Math.hypot(marker.x - 1500, marker.y - 2600) < 30) {
+        if (Math.hypot(marker.x - 1500, marker.y - 2600) < 42) {
           releaseCrate(mission, plane);
           droppedAt = i;
         }
+        continue;
       }
-      if (droppedAt >= 0 && i - droppedAt >= 64) break;
+      const cam = cameraFor(plane, VIEW_CHASE);
+      const zone = project(cam, 1500, 2600, groundHeightAt(1500, 2600));
+      const crateP = project(cam, mission.crate.x, mission.crate.y, mission.crate.alt);
+      if (zone && crateP && mission.crate.state === 'falling') {
+        // Zone rings centred low in frame, crate above them, both clear
+        // of the instrument panel (which owns the bottom fifth).
+        const score = Math.abs(zone.y - 470) * 1.6 + Math.abs(zone.x - 640) * 0.5 + Math.abs(crateP.y - 430) * 0.7 + Math.abs(crateP.x - 640) * 0.3;
+        if (score < bestScore) {
+          bestScore = score;
+          best = {
+            plane: { ...plane },
+            mission: { ...mission, rings: mission.rings.map((r) => ({ ...r })), crate: { ...mission.crate }, approach: { ...mission.approach } },
+          };
+        }
+      }
+      if (i - droppedAt >= 60 * 7) break;
+    }
+    if (best) {
+      Object.assign(plane, best.plane);
+      Object.assign(mission, best.mission);
     }
     return { screen: SCREEN_PLAY, view: VIEW_CHASE, time: 11.8, selected: 1 };
+  }
+
+  if (name === 'settle') {
+    // Fly the whole ring course on autopilot and freeze on the settlement
+    // ledger the run earns — the score breakdown a player actually sees.
+    const m = createMission(MISSION_RING);
+    Object.assign(mission, m);
+    placeAirborne(plane, { x: 0, y: 60, alt: 112, heading: 0, speed: 55, throttle: 0.68 });
+    for (let i = 0; i < 60 * 300 && !mission.done; i += 1) {
+      // A tighter pilot than the framing autopilot: the hoops are 17 m
+      // across, so the settle run steers straight at each centre with
+      // firmer bank and altitude capture, at a cruise the tank can afford.
+      const ring = mission.rings[mission.nextRing];
+      let target = objectivePoint(mission, plane) || { x: plane.x, y: plane.y + 500, alt: plane.alt };
+      if (ring && ringPlaneSide(plane, ring) > 50) {
+        // A hoop crossed wide is behind the plane: swing back to a point
+        // short of it and re-approach, the way the HUD tells a player to.
+        target = { x: ring.x - Math.sin(ring.heading) * 440, y: ring.y - Math.cos(ring.heading) * 440, alt: ring.alt };
+      } else if (ring) {
+        target = { x: ring.x, y: ring.y, alt: ring.alt };
+      }
+      const headingErr = wrapAngle(Math.atan2(target.x - plane.x, target.y - plane.y) - plane.heading);
+      const wantVs = clamp((target.alt - plane.alt) * 0.12, -8, 8);
+      const wantPitch = clamp(Math.asin(clamp(wantVs / Math.max(plane.speed, 20), -0.35, 0.35)), -0.35, 0.35);
+      const controls = {
+        pitchIn: clamp((wantPitch - plane.pitch) * 3.5, -1, 1),
+        rollIn: clamp(headingErr * 2.4, -1, 1),
+        throttleDelta: clamp((48 - plane.speed) * 0.08, -0.7, 0.55),
+      };
+      const events = stepPlane(plane, controls, STEP, groundEnvAt(plane.x, plane.y));
+      updateMission(mission, plane, STEP, events, false);
+    }
+    return { screen: SCREEN_OVER, view: VIEW_CHASE, time: 9.4, selected: 0 };
   }
 
   // ring (and its cockpit twin): thread the first gates, freeze banked into

@@ -353,20 +353,33 @@ export function createHud(canvas) {
 
   function drawOver(state) {
     const { mission, plane, best } = state;
-    panel(FIELD.width / 2 - 330, FIELD.height / 2 - 170, 660, 340, 14);
+    const lines = mission.breakdown && mission.breakdown.length ? mission.breakdown : [{ label: 'Contract', points: mission.score }];
+    const panelH = 300 + lines.length * 30;
+    const top = FIELD.height / 2 - panelH / 2;
+    panel(FIELD.width / 2 - 360, top, 720, panelH, 14);
     const title = mission.won ? 'DELIVERY COMPLETE' : plane.crashed ? 'COURIER DOWN' : 'CONTRACT FAILED';
-    glowText(title, FIELD.width / 2, FIELD.height / 2 - 118, 40, mission.won ? PALETTE.inkGreen : PALETTE.inkRed, 'center', 900);
-    text(mission.message || '', FIELD.width / 2, FIELD.height / 2 - 70, 21, PALETTE.text, 'center', 700);
-    let detail = '';
-    if (mission.kind === 'ring') detail = `Rings ${mission.nextRing}/${mission.rings.length} · time ${formatTime(mission.time)}`;
-    else if (mission.kind === 'cargo') detail = mission.crate.distance >= 0 ? `Crate ${Math.round(mission.crate.distance)} m from the mark` : 'Crate never left the plane';
-    else if (mission.touchdown) detail = `Sink ${Math.abs(mission.touchdown.vspeed).toFixed(1)} m/s · ${Math.round(mission.touchdown.speed * 1.944)} kt · ${Math.round(Math.abs(mission.touchdown.centreOffset))} m off centre`;
-    text(detail, FIELD.width / 2, FIELD.height / 2 - 34, 19, PALETTE.inkCyan, 'center', 700);
-    glowText(`SCORE ${mission.score}`, FIELD.width / 2, FIELD.height / 2 + 16, 34, PALETTE.ink, 'center', 900);
+    glowText(title, FIELD.width / 2, top + 52, 40, mission.won ? PALETTE.inkGreen : PALETTE.inkRed, 'center', 900);
+    text(mission.message || '', FIELD.width / 2, top + 88, 21, PALETTE.text, 'center', 700);
+    // The settlement ledger: every point the flight earned or lost, named.
+    let y = top + 128;
+    for (const line of lines) {
+      text(line.label, FIELD.width / 2 - 320, y, 18, PALETTE.text, 'left', 600);
+      text(line.points >= 0 ? `+${line.points}` : `${line.points}`, FIELD.width / 2 + 320, y, 18, line.points >= 0 ? PALETTE.inkGreen : PALETTE.inkRed, 'right', 800);
+      y += 30;
+    }
+    ctx.strokeStyle = PALETTE.panelEdge;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(FIELD.width / 2 - 320, y - 18);
+    ctx.lineTo(FIELD.width / 2 + 320, y - 18);
+    ctx.stroke();
+    glowText(`SCORE ${mission.score}`, FIELD.width / 2 - 40, y + 26, 34, PALETTE.ink, 'center', 900);
+    if (mission.won && mission.grade) {
+      glowText(`GRADE ${mission.grade}`, FIELD.width / 2 + 230, y + 26, 34, PALETTE.inkGreen, 'center', 900);
+    }
     const record = best[mission.kind];
-    text(record ? `BEST ${record}` : '', FIELD.width / 2, FIELD.height / 2 + 56, 18, PALETTE.inkDim, 'center', 700);
-    text(`Fuel ${Math.round(plane.fuel)} · damage ${Math.round(plane.damage)}%`, FIELD.width / 2, FIELD.height / 2 + 88, 17, PALETTE.inkDim, 'center', 600);
-    glowText('R fly it again · ENTER contracts', FIELD.width / 2, FIELD.height / 2 + 128, 20, PALETTE.ink, 'center', 800);
+    text(record ? `BEST ${record} · fuel ${Math.round(plane.fuel)} left · damage ${Math.round(plane.damage)}%` : `Fuel ${Math.round(plane.fuel)} left · damage ${Math.round(plane.damage)}%`, FIELD.width / 2, y + 62, 17, PALETTE.inkDim, 'center', 600);
+    glowText('R fly it again · ENTER contracts', FIELD.width / 2, y + 96, 20, PALETTE.ink, 'center', 800);
   }
 
   /** Paint the HUD layer for the current screen (world already drawn). */

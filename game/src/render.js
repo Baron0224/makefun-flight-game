@@ -36,7 +36,10 @@ const FIELD_COLORS = [PALETTE.fieldA, PALETTE.fieldB, PALETTE.fieldC, PALETTE.fi
 /** Camera basis for this frame: position plus forward/right/up unit vectors. */
 export function cameraFor(plane, view) {
   const chase = view === VIEW_CHASE;
-  const camPitch = plane.pitch * (chase ? 0.5 : 0.92);
+  // The chase camera rides a touch nose-down, the way a chase plane flies
+  // above and behind: the ground ahead — runway, rings, drop zone — stays
+  // in frame instead of sliding under the panel on every descent.
+  const camPitch = plane.pitch * (chase ? 0.5 : 0.92) - (chase ? 0.1 : 0);
   const camRoll = plane.roll * (chase ? 0.32 : 0.85);
   const back = chase ? 27 : 0;
   const lift = chase ? 7.5 : 1.1;
@@ -291,10 +294,10 @@ export function createRenderer(canvas) {
       const px = x + Math.cos(a) * radius;
       const py = y + Math.sin(a) * radius;
       const base = project(cam, px, py, gz);
-      const top = project(cam, px, py, gz + 74);
+      const top = project(cam, px, py, gz + 120);
       if (!base || !top) continue;
-      ctx.strokeStyle = `rgba(255,207,77,${0.35 * pulse})`;
-      ctx.lineWidth = clamp(2.2 * base.scale * 0.06, 1, 5);
+      ctx.strokeStyle = `rgba(255,207,77,${0.55 * pulse})`;
+      ctx.lineWidth = clamp(3 * base.scale * 0.06, 1.5, 7);
       ctx.beginPath();
       ctx.moveTo(base.x, base.y);
       ctx.lineTo(top.x, top.y);
@@ -304,9 +307,38 @@ export function createRenderer(canvas) {
       ctx.arc(top.x, top.y, clamp(2 * top.scale * 0.06, 1.5, 6), 0, Math.PI * 2);
       ctx.fill();
     }
+    // A translucent disc inside the outer ring, so the zone reads as one
+    // lit landing pad at distance instead of three thin circles.
+    ctx.fillStyle = `rgba(255,207,77,${0.13 * pulse})`;
+    ctx.beginPath();
+    let discStarted = false;
+    for (let i = 0; i <= 36; i += 1) {
+      const a = (i / 36) * Math.PI * 2;
+      const p = project(cam, x + Math.cos(a) * radius, y + Math.sin(a) * radius, gz + 0.4);
+      if (!p) continue;
+      if (!discStarted) {
+        ctx.moveTo(p.x, p.y);
+        discStarted = true;
+      } else ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    // Centre cross: the exact mark the accuracy score is measured from.
+    const centreMark = project(cam, x, y, gz + 0.6);
+    if (centreMark) {
+      const arm = clamp(radius * 0.16 * centreMark.scale * 0.06, 5, 30);
+      ctx.strokeStyle = `rgba(255,243,196,${0.9 * pulse})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(centreMark.x - arm, centreMark.y);
+      ctx.lineTo(centreMark.x + arm, centreMark.y);
+      ctx.moveTo(centreMark.x, centreMark.y - arm * 0.5);
+      ctx.lineTo(centreMark.x, centreMark.y + arm * 0.5);
+      ctx.stroke();
+    }
     for (const [r, alpha] of [[radius, 0.75], [radius * 0.62, 0.85], [radius * 0.3, 0.95]]) {
       ctx.strokeStyle = `rgba(255,207,77,${alpha * pulse})`;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 6;
       ctx.shadowColor = PALETTE.targetZone;
       ctx.shadowBlur = 8;
       ctx.beginPath();
@@ -365,6 +397,25 @@ export function createRenderer(canvas) {
     }
     ctx.stroke();
     ctx.shadowBlur = 0;
+    if (isNext) {
+      // A breathing outer halo, so the gate to fly through next is the one
+      // hoop on screen that cannot be mistaken for scenery.
+      const haloR = ring.radius * (1.14 + Math.sin(time * 4) * 0.04);
+      ctx.strokeStyle = 'rgba(255,243,196,0.4)';
+      ctx.lineWidth = clamp(ring.radius * centre.scale * 0.03, 1.5, 6);
+      ctx.beginPath();
+      let haloStarted = false;
+      for (let i = 0; i <= 28; i += 1) {
+        const a = (i / 28) * Math.PI * 2;
+        const p = project(cam, ring.x + rx * Math.cos(a) * haloR, ring.y + ry * Math.cos(a) * haloR, ring.alt + Math.sin(a) * haloR);
+        if (!p) continue;
+        if (!haloStarted) {
+          ctx.moveTo(p.x, p.y);
+          haloStarted = true;
+        } else ctx.lineTo(p.x, p.y);
+      }
+      ctx.stroke();
+    }
     if (isNext) {
       // Direction chevrons on the hoop so the line through it reads at speed.
       ctx.strokeStyle = 'rgba(255,243,196,0.85)';
@@ -598,7 +649,7 @@ export function createRenderer(canvas) {
     if (crate.state === 'carried') return;
     const p = project(cam, crate.x, crate.y, crate.alt + 1.2);
     if (!p) return;
-    const s = clamp(6.2 * p.scale * 0.06, 3, 52);
+    const s = clamp(7.5 * p.scale * 0.06, 6, 60);
     ctx.fillStyle = PALETTE.crate;
     ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
     ctx.strokeStyle = '#7a5226';
