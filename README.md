@@ -19,7 +19,14 @@ contracts from the title screen:
 The flight model rewards throttle and turn discipline: control authority
 fades when slow, a nose-high crawl stalls (shake, warning lamp, sink),
 ground effect softens the flare, fuel burns with throttle, and hard
-arrivals, scrapes and rough-field rolls cost damage. The HUD is a lit
+arrivals, scrapes and rough-field rolls cost damage. Run the tank dry
+and the wing still answers — nose down to buy speed back and glide, or
+sink. Every contract ends on a settlement ledger that names each point
+earned or lost (rings and time, drop accuracy, touchdown quality, fuel
+kept in reserve, damage taken) and grades the delivery S–C, so a score
+is never a mystery. The next ring wears a breathing halo and the drop
+zone is a lit pad with corner pillars and a centre mark, readable from
+a kilometre out. The HUD is a lit
 instrument deck — speed and altitude tapes, heading compass, attitude
 ball, throttle/fuel/damage gauges, stall and low-fuel lamps, and an
 objective arrow with range. Press **C** for the cockpit view.
